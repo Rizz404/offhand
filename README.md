@@ -77,7 +77,6 @@ Windows client, macOS worker, and LM Studio, connected with SSH over Tailscale.
 - [Decisions](docs/DECISIONS.md)
 - [Security](docs/SECURITY.md)
 - [Testing](docs/TESTING.md)
-- [Hermes integration](docs/integrations/hermes.md)
 
 ## License
 
