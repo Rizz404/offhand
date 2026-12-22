@@ -5,8 +5,8 @@ Milestones are ordered by dependency and have no dates. Tasks and completion che
 | Milestone | Outcome | Status |
 |---|---|---|
 | M0: Check assumptions | Model, API, and Mac behavior are known | Done, except the reboot check |
-| M1: Core runner | Prompts run directly on the Mac, with resume and reports | Next |
-| M2: Delegation | Submit, disconnect, and pull from the laptop | Planned |
+| M1: Core runner | Prompts run directly on the Mac, with resume and reports | Done |
+| M2: Delegation | Submit, disconnect, and pull from the laptop | Next |
 | **v0.1 release** | M0–M2 complete, plus a setup guide | Planned |
 | Hermes connection | Submit, status, notifications, and results in Telegram | After M2 |
 | M3: Large input | Archives and automatic splitting | Planned |
