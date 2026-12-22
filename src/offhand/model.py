@@ -76,19 +76,21 @@ class Client:
             raise Unavailable("the model is not loaded in LM Studio")
         raise Unavailable(f"LM Studio has no model with the ID {wanted!r}")
 
-    def complete(self, messages, thinking, max_tokens):
-        reply = self._call(
-            "/v1/chat/completions",
-            {
-                "model": self.config["model"],
-                "messages": messages,
-                "temperature": self.config["temperature"],
-                "max_tokens": max_tokens,
-                "reasoning_effort": "medium" if thinking else "none",
-                "stream": False,
-            },
-            self.config["timeout"],
-        )
+    def complete(self, messages, thinking, max_tokens, schema=None):
+        payload = {
+            "model": self.config["model"],
+            "messages": messages,
+            "temperature": self.config["temperature"],
+            "max_tokens": max_tokens,
+            "reasoning_effort": "medium" if thinking else "none",
+            "stream": False,
+        }
+        if schema:
+            payload["response_format"] = {
+                "type": "json_schema",
+                "json_schema": {"name": "reply", "strict": True, "schema": schema},
+            }
+        reply = self._call("/v1/chat/completions", payload, self.config["timeout"])
         try:
             choice = reply["choices"][0]
             message = choice["message"]

@@ -5,7 +5,7 @@ import sys
 import time
 from pathlib import Path
 
-from offhand import archive, worker
+from offhand import archive, presets, worker
 from offhand import config as settings
 from offhand.model import Client, Unavailable
 from offhand.remote import Remote, RemoteError, serve
@@ -36,10 +36,19 @@ def parser():
         command.add_argument("prompt")
         command.add_argument("paths", nargs=count, help="files or folders; - reads standard input")
         command.add_argument("--thinking", action="store_true", help="allow model reasoning")
+        command.add_argument("--glossary", metavar="FILE", help="terms the model must follow")
         waiting = command.add_mutually_exclusive_group()
         waiting.add_argument("--wait", action="store_true", help="stay until the result is ready")
         waiting.add_argument("--detach", action="store_true", help="return as soon as it is queued")
     batch.add_argument("--edit", action="store_true", help="return edited copies and a diff")
+    batch.add_argument(
+        "--preset",
+        choices=presets.NAMES,
+        help="edit only the text of a known format and check the result; implies --edit",
+    )
+    batch.add_argument(
+        "--context", type=int, default=3, help="previous texts shown to a preset (default 3)"
+    )
 
     status = commands.add_parser("status", parents=[output], help="queue or job progress")
     status.add_argument("id", nargs="?")
@@ -176,9 +185,17 @@ def submit(args, config, backend):
     size = sum(len(s) if isinstance(s, bytes) else s.stat().st_size for _, s in files)
     if any(archive.is_archive(name) for name, _ in files):
         size = float("inf")  # the unpacked size is not known yet
-    created = backend.submit(
-        args.prompt, args.command, files, skipped, getattr(args, "edit", False), args.thinking
-    )
+    options = {"thinking": args.thinking}
+    if args.glossary:
+        try:
+            options["glossary"] = Path(args.glossary).read_text("utf-8-sig")
+        except (OSError, UnicodeDecodeError) as error:
+            raise UsageError(f"cannot read the glossary ({type(error).__name__})") from None
+    if args.command == "batch":
+        options["edit"] = args.edit or bool(args.preset)
+        if args.preset:
+            options |= {"preset": args.preset, "context": max(0, args.context)}
+    created = backend.submit(args.prompt, args.command, files, skipped, **options)
     job_id = created["id"]
     note(f"job {job_id}")
     if args.wait or args.detach:

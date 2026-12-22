@@ -89,13 +89,12 @@ class Remote:
             raise UsageError(reply["failure"])
         return reply
 
-    def submit(self, prompt, mode, files, skipped, edit=False, thinking=False):
+    def submit(self, prompt, mode, files, skipped, **options):
         request = {
             "op": "submit",
             "prompt": prompt,
             "mode": mode,
-            "edit": edit,
-            "thinking": thinking,
+            "options": options,
             "skipped": list(skipped),
         }
         return self._call(request, files)
@@ -131,8 +130,7 @@ def _handle(request, upload):
             request["mode"],
             files,
             request["skipped"],
-            bool(request["edit"]),
-            bool(request["thinking"]),
+            **request["options"],
         ), None
     if op == "status":
         return local.status(request.get("id")), None

@@ -93,8 +93,13 @@ def collect(paths, stdin=None):
     return files, skipped
 
 
-def create_job(prompt, mode, files, skipped, edit=False, thinking=False):
+OPTIONS = {"edit": False, "thinking": False, "preset": "", "glossary": "", "context": 0}
+
+
+def create_job(prompt, mode, files, skipped, **options):
     """Build the job under incoming/ and rename it into jobs/ once it is complete."""
+    if set(options) - set(OPTIONS):
+        raise UsageError("unknown option; update Offhand on both machines")
     job_id = f"{datetime.now(timezone.utc):%Y%m%d-%H%M%S%f}-{secrets.token_hex(2)}"
     staging = home() / "incoming" / job_id
     (staging / "input").mkdir(parents=True)
@@ -132,8 +137,7 @@ def create_job(prompt, mode, files, skipped, edit=False, thinking=False):
             "created": now(),
             "prompt": prompt,
             "mode": mode,
-            "edit": edit,
-            "thinking": thinking,
+            **(OPTIONS | options),
             "skipped": skipped,
         },
     )

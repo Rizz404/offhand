@@ -11,12 +11,12 @@ def estimate_tokens(text):
     return len(text.encode()) // 3
 
 
-def pack(items, limit, size):
-    """Group neighbouring items so that each group stays within the limit where possible."""
+def pack(items, limit, size, count=float("inf")):
+    """Group neighbouring items so that each group stays within the limits where possible."""
     groups, used = [], 0
     for item in items:
         length = size(item)
-        if not groups or used + length > limit:
+        if not groups or used + length > limit or len(groups[-1]) >= count:
             groups.append([])
             used = 0
         groups[-1].append(item)

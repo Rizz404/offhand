@@ -73,14 +73,18 @@ The model has no file access. It returns text, and the runner decides where to w
 
 ## Large input
 
-The runner reserves room for the prompt and the output, then splits on headings, blank lines, or line breaks.
+The runner splits on headings, blank lines, line breaks, or sentences. The pieces always join back into the exact original.
 
-- **Edit:** parts are processed and joined in order.
-- **Answer:** parts are answered separately, then combined with another request.
+- **Edit:** files are processed in parts of about `part_tokens` and joined in order.
+- **Answer:** input up to half of the context goes in one request. Larger input is answered in parts, then combined with another request.
 
-Token counts are estimated with a safety margin. If the model still reports that the input is too long, the part is halved and retried.
+Token counts are estimated from the byte length. If a reply is cut off, or the server reports that the input is too long, the part is halved. Each finished part is saved, so a restart does not repeat it.
 
 Splitting can lose relationships between distant parts, so the report always mentions it.
+
+## Archives
+
+Only archives named in the command are unpacked, on the Mac. The whole job is refused if an archive has an unsafe path, a link or special file, more than 2,000 files, more than 200 MB of content, or a compression ratio above 100. Nested and encrypted entries are skipped.
 
 ## Model requests
 
