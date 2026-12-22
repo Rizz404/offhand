@@ -28,3 +28,4 @@ All decisions date from 22 December 2026. "Owner" means chosen by the project ow
 | 22 | Keep the model ID in the worker config | It is specific to one machine and can change | Owner |
 | 23 | Fail an item that is too large for one request, until splitting exists (M3) | A clear failure is better than a truncated result | Proposed |
 | 24 | Skip version control and dependency folders in submitted folders | They are rarely the task, and they are large | Proposed |
+| 25 | Wait automatically up to 5 files and 8,000 bytes | Keeps the wait under about a minute on the tested setup | Proposed |
