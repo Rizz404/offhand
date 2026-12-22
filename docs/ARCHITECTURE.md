@@ -1,6 +1,6 @@
 # Architecture
 
-Status: proposed. Items marked **M0** depend on checks in the [plan](PLAN.md).
+Status: proposed. Model and Mac behavior is based on the [M0 findings](FINDINGS.md).
 
 ## Overview
 
@@ -61,7 +61,7 @@ States: `queued`, `running`, `done`, `partial`, `failed`, `cancelled`. `partial`
 6. The worker builds `out/` and the report, then sets the final state.
 7. The client pulls `out/` into `offhand-results/<id>/`, or a folder set in its config.
 
-The transfer uses Python's `tarfile` through `ssh`, because Windows does not include `rsync`.
+The transfer uses Python's `tarfile` through `ssh`, because Windows does not include `rsync`. The Mac's login shell parses the remote command and may not be POSIX, so the client sends a fixed, simple command and passes everything else through standard input.
 
 After a restart, the worker reuses finished parts. Only requests that were in progress are repeated.
 
@@ -82,15 +82,20 @@ Splitting can lose relationships between distant parts, so the report always men
 
 ## Model requests
 
-- The worker calls `localhost` only.
-- Reasoning is off by default. LM Studio documents a `reasoning` setting on its native `/api/v1/chat` endpoint, and JSON schema output on `/v1/chat/completions`. **M0** decides which to use.
+- The worker calls `localhost` only, with the API token.
+- Requests use `/v1/chat/completions`. It reports cut-off replies and supports JSON schema output.
+- Reasoning is off by default with `reasoning_effort: "none"`. The native endpoint's `reasoning` field is silently ignored on this one. A job with thinking on needs a much larger output limit.
+- With reasoning off, a reply that reports reasoning tokens is treated as a configuration error.
+- Before sending work, the worker checks through `/api/v1/models` that the model is loaded. It waits instead of triggering just-in-time loading.
 - Requests run one at a time at first. Parallel requests come later if they prove faster.
-- An empty or cut-off reply counts as a failure, never as a result.
-- Items are retried up to 3 times by default. Connection failures pause the worker and do not use up retries.
+- An empty or cut-off reply (`finish_reason: "length"`) counts as a failure, never as a result.
+- Items are retried up to 3 times by default. Connection failures and an unloaded model pause the worker and do not use up retries.
 
 ## Worker service
 
 The worker runs as a launchd agent and holds a lock so only one instance is active. Its settings and API token live in a file that only the owner can read, because launchd does not load shell environment variables.
+
+The launchd job names its Python interpreter by absolute path, so it cannot fall back to the older Python shipped with macOS. A user launchd agent runs only while that user is logged in.
 
 ## Command interface
 

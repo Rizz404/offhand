@@ -23,7 +23,7 @@ Tests use Python's `unittest` and a fake model server, so most of them need neit
 2. Restart the worker during a job.
 3. Stop LM Studio during a job, then start it again.
 4. Reboot the Mac with a job in the queue.
-5. Confirm that reasoning is off.
+5. Confirm that reasoning is off: the reply reports zero reasoning tokens.
 
 ## Benchmark
 

@@ -68,6 +68,7 @@ Windows client, macOS worker, and LM Studio, connected with SSH over Tailscale.
 - [Product requirements](docs/PRD.md)
 - [Implementation plan](docs/PLAN.md)
 - [Architecture](docs/ARCHITECTURE.md)
+- [M0 findings](docs/FINDINGS.md)
 - [Roadmap](docs/ROADMAP.md)
 - [Decisions](docs/DECISIONS.md)
 - [Security](docs/SECURITY.md)
