@@ -49,6 +49,7 @@ def _update(job_dir, **changes):
 
 def work(once, note):
     """Run queued and unfinished jobs, oldest first."""
+    blocked = None
     while True:
         with runner_lock() as acquired:
             while acquired:
@@ -66,7 +67,9 @@ def work(once, note):
                     if once:
                         raise
                     _update(jobs[0], error=f"waiting: {error}")
-                    note(f"waiting: {error}")
+                    if str(error) != blocked:
+                        blocked = str(error)
+                        note(f"waiting: {error}")
                     time.sleep(config["poll_seconds"])
                 except Exception as error:
                     # One broken job must not block the queue.
@@ -92,6 +95,7 @@ def install(note):
         "ProgramArguments": [sys.executable, "-m", "offhand", "worker"],
         "RunAtLoad": True,
         "KeepAlive": True,
+        "Umask": 0o077,  # launchd creates the log before Offhand can set its own
         "StandardOutPath": output,
         "StandardErrorPath": output,
     }

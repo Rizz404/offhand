@@ -121,11 +121,10 @@ def wait(backend, config, job_id):
                 if acquired and (jobs := pending_jobs()):
                     run_job(jobs[0], config, client, note)
                     continue
-        else:
-            progress = job["error"] or f"{job['state']} {job['done'] + job['failed']}/{job['total'] or '?'}"
-            if progress != shown:
-                shown = progress
-                note(progress)
+        progress = job["error"] or f"{job['state']} {job['done'] + job['failed']}/{job['total'] or '?'}"
+        if progress != shown:
+            shown = progress
+            note(progress)
         time.sleep(delay)
         delay = min(delay * 1.5, 10)
 

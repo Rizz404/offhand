@@ -48,6 +48,7 @@ def load():
 def save(values):
     path = home() / "config.toml"
     path.parent.mkdir(parents=True, exist_ok=True)
+    os.chmod(path.parent, 0o700)  # it may already exist, for example from creating the venv
     # A JSON string or number is also a valid TOML value.
     text = "".join(f"{key} = {json.dumps(value)}\n" for key, value in values.items())
     descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)

@@ -171,3 +171,5 @@ class RemoteTest(Case):
         state = read_json(self.mac / "jobs" / first / "state.json")
         self.assertEqual(state["state"], "failed")
         self.assertEqual(read_json(self.mac / "jobs" / second / "state.json")["state"], "done")
+        code, reply = self.json_cli("status")
+        self.assertEqual([job["id"] for job in reply["jobs"]], [first, second])

@@ -26,12 +26,13 @@ def job_dir(job_id):
 
 def summary(path):
     job, state = read_json(path / "job.json"), read_json(path / "state.json")
+    # A damaged job must still be listed, or one bad folder hides the whole queue.
     return {
-        "id": job["id"],
-        "mode": job["mode"],
+        "id": path.name,
+        "mode": job.get("mode"),
         "state": state["state"],
         **{key: state.get(key, 0) for key in ("total", "done", "failed", "skipped")},
-        "created": job["created"],
+        "created": job.get("created"),
         "started": state.get("started"),
         "finished": state.get("finished"),
         "error": state.get("error"),
