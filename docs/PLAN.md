@@ -2,24 +2,15 @@
 
 This is the single active plan. It covers build order and open items. Requirements live in the [PRD](PRD.md), and design details in [Architecture](ARCHITECTURE.md).
 
-## M0: Check assumptions on the Mac
+## M0: Check assumptions on the Mac (done)
 
-Do this before writing the tool, because the answers affect its design.
-
-1. Record the macOS, Python, and LM Studio versions, and the available memory.
-2. Read the exact model ID, context length, parallel setting, reasoning options, and model format (GGUF or MLX) from `/api/v1/models`.
-3. Turn reasoning off and confirm it from the response, not only from hidden `<think>` text.
-4. Request structured output and confirm the JSON arrives in `content`. An [October 2026 report](https://stridenote.net/lm-studio-structured-output-mlx-qwen3-6/) found it empty on one Qwen3.6 MLX build.
-5. Confirm LM Studio comes back after a reboot, and whether that requires a login.
-6. Confirm a non-interactive SSH command can find Python.
-
-**Done when:** one endpoint is chosen that supports reasoning off, and structured output is marked usable or not.
+Results are in [M0 findings](FINDINGS.md). The chosen endpoint is `/v1/chat/completions` with reasoning off, and structured output is usable. The reboot check is still open.
 
 ## M1: Core runner on the Mac
 
 1. Package skeleton and config loading.
 2. Job folder, state file, and atomic writes.
-3. LM Studio client with timeouts and clear errors.
+3. LM Studio client with timeouts, clear errors, and a check that the configured model is loaded.
 4. `ask` and `batch` for text, files, and folders.
 5. `--edit` with diff generation.
 6. Retry, resume, and the final report.
@@ -53,6 +44,8 @@ Add presets one at a time, driven by real use:
 2. `json-kv`, for flat key/value files with control codes preserved
 3. A glossary and neighboring lines as optional context
 
+A JSON schema does not stop the model from dropping control codes, so presets must check them.
+
 Raw RPG Maker map files are nested event data, so they need their own extractor and injector. `json-kv` only covers text that is already extracted.
 
 ## Hermes
@@ -63,8 +56,8 @@ Once M2 works, give Hermes the prompt in [the integration guide](integrations/he
 
 | Item | Resolve in |
 |---|---|
-| Exact model ID and loaded context length | M0 |
-| Endpoint that supports the needed features | M0 |
+| LM Studio and the model come back after a reboot | M2, when the owner reboots |
+| Usable context per request while another request runs | M3 |
 | Size limit for waiting automatically | M2, from real timings |
 | Whether small jobs may run between items of a large job | After M2, if waiting is a problem |
 | Whether parallel requests improve total speed | After M2, by measuring |

@@ -23,3 +23,6 @@ All decisions date from 22 December 2026. "Owner" means chosen by the project ow
 | 17 | Keep job state in one file, not in folder names | Avoids conflicting states | Proposed |
 | 18 | Keep an untouched `input/` beside `work/` | Needed for diffs and clean retries | Proposed |
 | 19 | Hermes polls JSON status | Works wherever Hermes runs | Proposed |
+| 20 | Use `/v1/chat/completions` with `reasoning_effort: "none"` | Turns reasoning off, reports cut-off replies, and supports JSON schema ([findings](FINDINGS.md)) | Owner |
+| 21 | Wait when the model is not loaded, instead of loading it | Loading could change the settings other programs rely on | Owner |
+| 22 | Keep the model ID in the worker config | It is specific to one machine and can change | Owner |
