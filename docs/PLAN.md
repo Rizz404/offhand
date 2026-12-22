@@ -26,7 +26,7 @@ Raw RPG Maker map files are nested event data, so they need their own extractor 
 
 ## Hermes
 
-Once M2 works, give Hermes the prompt in [the integration guide](integrations/hermes.md).
+Once M2 works, ask Hermes to connect to Offhand through its JSON output.
 
 ## Open items
 
