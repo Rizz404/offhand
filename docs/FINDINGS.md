@@ -56,6 +56,11 @@ LM Studio's Chat Completions page does not list `reasoning_effort`, so check it 
 
 A schema controls the shape, not the content. In a translation test whose prompt did not ask to keep them, the model returned valid JSON but dropped the control codes `\C[2]` and `\C[0]` and a literal `\n`.
 
+Added while building presets:
+
+- Backslash codes inside a JSON reply were unreliable: `\.` was dropped or written as a line break. Listing the codes in the request helped, but only replacing them with markers gave a clean run of 153 texts.
+- A request larger than the context returns HTTP 400 with `exceed_context_size_error`, immediately.
+
 ## Why not the native endpoint
 
 `/api/v1/chat` returned a truncated reply with no field saying it was cut off. `/v1/chat/completions` returned `finish_reason: "length"`, which Offhand needs to reject cut-off replies. The native endpoint also lacks JSON schema output.

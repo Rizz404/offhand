@@ -1,6 +1,6 @@
 # Security
 
-These are design requirements. None are implemented yet.
+These are design requirements. They are implemented, and the archive and upload rules are covered by tests. There has been no independent security review.
 
 ## Trust model
 

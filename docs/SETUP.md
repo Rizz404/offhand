@@ -31,6 +31,8 @@ offhand init --host <ssh name of the worker>
 offhand status
 ```
 
+`pipx install .` or `uv tool install .` also work, and keep Offhand out of other environments.
+
 `status` warns if the worker is not running.
 
 ## Use
@@ -44,6 +46,23 @@ offhand pull <job-id>
 ```
 
 Small jobs wait for the result. Larger ones return a job ID; use `--wait` or `--detach` to choose. Results are saved in `offhand-results/<job-id>/`.
+
+Text files must be UTF-8. Other encodings, such as Shift-JIS, are skipped and listed in the report.
+
+### Presets
+
+For subtitles, lyrics, and key/value files, a preset sends only the text and checks every result:
+
+```sh
+offhand batch "Translate Japanese to natural English" episode.srt --preset srt --glossary terms.txt
+offhand batch "Translate Japanese to natural English" strings.json --preset json-kv
+```
+
+- Presets: `lines`, `srt`, `lrc`, `json-kv`. `json-kv` needs one flat object; extract nested game data first.
+- `--glossary` takes a text file with one term per line, for example `宝箱 = treasure chest`.
+- `--context` sets how many previous texts the model sees (default 3).
+- Texts that fail a check keep their original. The report lists them, and `offhand retry <job-id>` tries again.
+- A check can only catch damaged structure and codes. Review the translation itself.
 
 ## Settings
 
@@ -62,6 +81,7 @@ Edit `~/.offhand/config.toml`. Set `OFFHAND_HOME` to use a different folder.
 | `temperature` | 0.2 | Worker |
 | `max_output_tokens` | 32768 | Worker: output limit of one request |
 | `part_tokens` | 4000 | Worker: size of the parts a large file is edited in |
+| `batch_units` | 50 | Worker: most texts a preset sends in one request |
 | `timeout` | 1200 | Worker: seconds to wait for one reply |
 | `attempts` | 3 | Worker: tries per item |
 | `poll_seconds` | 15 | Worker: pause while the model is unavailable |

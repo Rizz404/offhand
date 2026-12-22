@@ -8,8 +8,9 @@ NAMES = ("lines", "srt", "lrc", "json-kv")
 # Control codes, placeholders, and tags that must survive unchanged.
 CODES = re.compile(
     r"\\[A-Za-z]+(?:\[[^\]\n]*\]|<[^>\n]*>)?|\\[^A-Za-z\s]|%\d*\$?[sdif]|%\d+"
-    r"|\{[^{}\n]*\}|</?[A-Za-z][^<>\n]*>|<\d+:\d+[.:]\d+>"
+    r"|\{[^{}\n]*\}|</?[A-Za-z][^<>\n]*>|<\d+:\d+[.:]\d+>|⟦\d+⟧"
 )
+PLACEHOLDER = re.compile(r"⟦(\d+)⟧")
 TIMESTAMP = r"\d+:\d{2}:\d{2}[,.]\d{1,3}"
 CUE = re.compile(rf"(?m)^{TIMESTAMP}[ \t]*-->[ \t]*{TIMESTAMP}[^\n]*\n")
 LRC_LINE = re.compile(r"(\ufeff?(?:\[\d+:\d{2}(?:[.:]\d{1,3})?\])+)(.*)", re.DOTALL)
@@ -18,6 +19,27 @@ JSON_STRING = re.compile(r'"(?:[^"\\]|\\.)*"')
 
 class FormatError(Exception):
     pass
+
+
+def mask(text):
+    """Swap backslash codes for markers: the model cannot reliably write them inside JSON.
+
+    Other codes stay visible, because the model needs them to place words around them.
+    """
+    codes = []
+
+    def swap(match):
+        # A marker already in the text is swapped too, so that it cannot collide.
+        if "\\" not in match[0] and not match[0].startswith("⟦"):
+            return match[0]
+        codes.append(match[0])
+        return f"⟦{len(codes) - 1}⟧"
+
+    return CODES.sub(swap, text), codes
+
+
+def unmask(text, codes):
+    return PLACEHOLDER.sub(lambda m: codes[int(m[1])] if int(m[1]) < len(codes) else m[0], text)
 
 
 class Document:

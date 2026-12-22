@@ -1,6 +1,6 @@
 # Architecture
 
-Status: proposed. Model and Mac behavior is based on the [M0 findings](FINDINGS.md).
+Status: implemented. Model and Mac behavior is based on the [M0 findings](FINDINGS.md).
 
 ## Overview
 
@@ -81,6 +81,22 @@ The runner splits on headings, blank lines, line breaks, or sentences. The piece
 Token counts are estimated from the byte length. If a reply is cut off, or the server reports that the input is too long, the part is halved. Each finished part is saved, so a restart does not repeat it.
 
 Splitting can lose relationships between distant parts, so the report always mentions it.
+
+## Presets
+
+A preset takes a known format apart. Only the text goes to the model, and timestamps, keys, and structure are kept byte for byte.
+
+| Preset | Translatable text |
+|---|---|
+| `lines` | Each non-empty line |
+| `srt` | The text of each cue |
+| `lrc` | The text after the timestamps |
+| `json-kv` | String values of one flat JSON object |
+
+- Texts are sent in groups of up to 50, with the previous lines as context, and returned as JSON that follows a schema.
+- Backslash codes such as `\C[2]` or `\.` are replaced with markers, then restored. In testing, the model could not write them reliably inside JSON.
+- Each text is checked: not empty, the same codes, and no broken structure. Only failed texts are requested again.
+- A text that still fails keeps its original. The file is reported as failed with the text numbers, the job ends as `partial`, and `retry` asks again for the affected groups.
 
 ## Archives
 

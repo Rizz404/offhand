@@ -1,6 +1,6 @@
 import json
 
-from offhand.presets import Document, FormatError
+from offhand.presets import Document, FormatError, mask, unmask
 from offhand.runner import run_job
 from offhand.service import Local
 from offhand.store import collect, create_job
@@ -29,13 +29,16 @@ class PresetTest(Case):
         output = job_dir / "out" / "files" / name
         return job_dir, state, output.read_bytes().decode() if output.exists() else None
 
+    def sent(self, number=0):
+        return self.server.requests[number]["messages"][-1]["content"]
+
     def test_only_the_text_is_sent_and_the_rest_is_kept(self):
         self.server.answer = translate
         _, state, output = self.run_preset("srt", "a.srt", SRT)
         self.assertEqual(state["state"], "done")
         expected = SRT.replace("<i>おはよう", "EN <i>おはよう").replace("またね", "EN またね")
         self.assertEqual(output, expected)
-        self.assertNotIn("-->", self.server.requests[0]["messages"][-1]["content"])
+        self.assertNotIn("-->", self.sent())
         self.assertEqual(self.server.requests[0]["response_format"]["type"], "json_schema")
 
         _, _, output = self.run_preset("lrc", "a.lrc", LRC)
@@ -45,6 +48,16 @@ class PresetTest(Case):
         _, _, output = self.run_preset("json-kv", "a.json", KV)
         self.assertEqual(output, KV.replace('"\\\\C[2]', '"EN \\\\C[2]'))
 
+    def test_backslash_codes_are_hidden_from_the_model_and_restored(self):
+        self.server.answer = translate
+        source = "\\C[2]gold\\. %1 {name} ⟦7⟧"
+        _, state, output = self.run_preset("lines", "a.txt", source + "\n")
+        self.assertEqual((state["state"], output), ("done", f"EN {source}\n"))
+        self.assertNotIn("\\", self.sent().split("<items>")[1])
+        self.assertIn('"keep": ["⟦0⟧", "⟦1⟧", "%1", "{name}", "⟦2⟧"]', self.sent())
+        text, codes = mask(source)
+        self.assertEqual(unmask(text, codes), source)
+
     def test_only_bad_texts_are_requested_again(self):
         def first_try_drops_one(payload):
             drop = len(self.server.requests) == 1
@@ -53,11 +66,11 @@ class PresetTest(Case):
         self.server.answer = first_try_drops_one
         _, state, output = self.run_preset("lines", "a.txt", "a\nb\nc\n")
         self.assertEqual((state["state"], output), ("done", "EN a\nEN b\nEN c\n"))
-        self.assertIn('[{"id": 1, "text": "b"}]', self.server.requests[1]["messages"][-1]["content"])
+        self.assertIn('[{"id": 1, "text": "b"}]', self.sent(1))
 
     def test_damaged_control_codes_keep_the_original_and_can_be_retried(self):
         self.server.answer = lambda payload: translate(
-            payload, lambda i, text: "EN lost" if "\\C[2]" in text else "EN " + text
+            payload, lambda i, text: "EN lost" if "⟦0⟧" in text else "EN " + text
         )
         job_dir, state, output = self.run_preset("lines", "a.txt", "plain\n\\C[2]gold\n")
         self.assertEqual((state["state"], state["failed"]), ("partial", 1))
@@ -77,9 +90,8 @@ class PresetTest(Case):
         _, state, output = self.run_preset("lines", "a.txt", content, context=1, glossary="line = baris")
         self.assertEqual((state["state"], len(self.server.requests)), ("done", 3))
         self.assertEqual(output, "".join(f"EN line {i}\n" for i in range(5)))
-        second = self.server.requests[1]["messages"][-1]["content"]
-        self.assertIn('["line 1"]', second)
-        self.assertIn("line = baris", second)
+        self.assertIn('["line 1"]', self.sent(1))
+        self.assertIn("line = baris", self.sent(1))
 
     def test_wrong_format_fails_with_a_reason(self):
         for preset, text in (("srt", "no cues"), ("json-kv", '{"a": {"b": 1}}'), ("json-kv", "[1]")):

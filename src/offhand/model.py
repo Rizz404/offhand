@@ -49,7 +49,7 @@ class Client:
             if self.config["token"]:
                 detail = detail.replace(self.config["token"], "***")
             retry = error.code >= 500 or error.code == 429
-            # The exact wording of an overflow error is not verified on real hardware.
+            # llama.cpp reports exceed_context_size_error as HTTP 400.
             too_long = re.search(r"context|too (long|large)|n_ctx", detail, re.IGNORECASE)
             raise ItemError(f"HTTP {error.code}: {detail}", retry, bool(too_long)) from None
         except TimeoutError:
