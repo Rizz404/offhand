@@ -10,16 +10,9 @@ Results are in [M0 findings](FINDINGS.md). The chosen endpoint is `/v1/chat/comp
 
 `ask`, `batch`, `--edit`, retry, resume, and the report. Checked on the real Mac: a batch killed after 3 of 8 items resumed without repeating them, and its report listed all 10 files.
 
-## M2: Delegation from the laptop
+## M2: Delegation from the laptop (done)
 
-1. Upload over SSH into `incoming/`, then rename into `jobs/`.
-2. Worker with a single-instance lock, run by launchd.
-3. `status`, `pull`, `cancel`, and `retry`.
-4. Automatic wait or detach.
-5. `--json` output.
-6. Cleanup after 7 days.
-
-**Done when:** a job submitted from the laptop finishes with the laptop disconnected, and can be pulled later.
+Upload over SSH, a launchd worker, `status`, `pull`, `cancel`, `retry`, automatic wait or detach, `--json`, and cleanup. Checked from a Windows laptop: a detached job finished with no client connected and was pulled later, and a worker killed mid-job was restarted by launchd and finished without repeating items. See the [setup guide](SETUP.md).
 
 ## M3: Large input and archives
 
@@ -49,9 +42,8 @@ Once M2 works, give Hermes the prompt in [the integration guide](integrations/he
 
 | Item | Resolve in |
 |---|---|
-| LM Studio and the model come back after a reboot | M2, when the owner reboots |
+| LM Studio, the model, and the worker come back after a reboot | When the owner reboots |
 | Usable context per request while another request runs | M3 |
-| Size limit for waiting automatically | M2, from real timings |
 | Whether small jobs may run between items of a large job | After M2, if waiting is a problem |
 | Whether parallel requests improve total speed | After M2, by measuring |
 | Benchmark against the agent route | When the owner chooses |

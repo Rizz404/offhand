@@ -34,6 +34,16 @@ class CliTest(Case):
         self.assertEqual((code, out), (0, "forty-two\n"))
         self.assertNotIn("secret-value", out + err)
 
+    def test_options_may_come_before_files(self):
+        self.init()
+        path = str(self.file("a.txt", "hello"))
+        for argv in (["ask", "p", "--json", path], ["batch", "p", "--edit", path]):
+            code, out, err = self.cli(*argv)
+            self.assertEqual(code, 0, err)
+        self.assertIn("hello", self.server.requests[0]["messages"][-1]["content"])
+        with self.assertRaises(SystemExit):
+            self.cli("ask", "p", "--nope")
+
     def test_remote_url_is_refused(self):
         settings.save({"model": "fake", "url": "http://example.com:1234"})
         code, _, err = self.cli("ask", "hello")

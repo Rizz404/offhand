@@ -153,7 +153,8 @@ def show(args, config, backend, job_id):
         note(f"error: {job['error']}")
     note(f"{job['state']}: {job['done']} done, {job['failed']} failed, {job['skipped']} skipped")
     if text is None:
-        print(destination)
+        if destination.is_dir():
+            print(destination)
     else:
         print(text, end="")
         note(f"saved in {destination}")
@@ -180,9 +181,9 @@ def submit(args, config, backend):
     else:
         small = len(files) <= config["wait_files"] and size <= config["wait_bytes"]
         stay = small and not args.thinking and not created["ahead"]
+    if not (created["worker_active"] or local):
+        note("warning: no worker is running, so the job stays queued")
     if not stay:
-        if not created["worker_active"]:
-            note("warning: no worker is running, so the job stays queued")
         if args.json:
             emit(backend.status(job_id)["jobs"][0])
         else:
@@ -246,7 +247,13 @@ def dispatch(args):
 def run(argv=None):
     # Job folders, results, and the config are readable only by their owner.
     os.umask(0o077)
-    args = parser().parse_args(argv)
+    top = parser()
+    args, extra = top.parse_known_args(argv)
+    # argparse drops files that follow an option, as in: ask "prompt" --json notes.md
+    if extra and (args.command not in ("ask", "batch") or any(e.startswith("--") for e in extra)):
+        top.error(f"unrecognized arguments: {' '.join(extra)}")
+    if extra:
+        args.paths += extra
     if args.command == "serve":
         serve(sys.stdin.buffer, sys.stdout.buffer)
         return 0

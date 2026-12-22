@@ -2,7 +2,7 @@
 
 Hand a task to the AI on your own machine, walk away, and pick up the result.
 
-> **Status: early.** `ask` and `batch` work on the machine that runs the model. Delegation from another machine (`status`, `pull`) is not implemented yet.
+> **Status: early.** Submitting, running, and pulling jobs works. Archives, splitting of large files, and format presets are not implemented yet. See the [setup guide](docs/SETUP.md).
 
 ## The problem
 
@@ -29,7 +29,7 @@ results + diff  <-- SSH --     finished job
 
 The network is used to send the job and fetch the result, not for every model request.
 
-## Planned usage
+## Usage
 
 ```sh
 # Ask about one or more files
@@ -37,9 +37,6 @@ offhand ask "Summarize the key decisions" notes.md
 
 # Run the same prompt on every file, and return edited copies with a diff
 offhand batch "Add missing docstrings" src/ --edit
-
-# Archives work too
-offhand batch "Classify this document" documents.zip
 
 # Check and collect
 offhand status
@@ -65,6 +62,7 @@ Windows client, macOS worker, and LM Studio, connected with SSH over Tailscale.
 
 ## Documentation
 
+- [Setup](docs/SETUP.md)
 - [Product requirements](docs/PRD.md)
 - [Implementation plan](docs/PLAN.md)
 - [Architecture](docs/ARCHITECTURE.md)

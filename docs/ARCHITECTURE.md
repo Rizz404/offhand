@@ -63,7 +63,7 @@ States: `queued`, `running`, `done`, `partial`, `failed`, `cancelled`. `partial`
 6. The worker builds `out/` and the report, then sets the final state.
 7. The client pulls `out/` into `offhand-results/<id>/`, or a folder set in its config.
 
-The transfer uses Python's `tarfile` through `ssh`, because Windows does not include `rsync`. The Mac's login shell parses the remote command and may not be POSIX, so the client sends a fixed, simple command and passes everything else through standard input.
+The transfer uses Python's `tarfile` through `ssh`, because Windows does not include `rsync`. The client runs `offhand serve` on the Mac, sends one compressed tar stream, and reads one back. The JSON message is the last member in both directions, so a stream that was cut off is rejected. The Mac's login shell parses the remote command and may not be POSIX, so the client sends a fixed, simple command and passes everything else through standard input.
 
 After a restart, the worker reuses finished parts. Only requests that were in progress are repeated.
 
@@ -114,4 +114,6 @@ The launchd job names its Python interpreter by absolute path, so it cannot fall
 
 All commands except `worker` accept `--json`. Every job goes through the queue. Waiting only means the client stays connected and pulls the result when it is ready.
 
-`status --json` includes the ID, state, item counts, timestamps, and any error.
+`status --json` includes the ID, state, item counts, timestamps, any error, and whether a worker is running.
+
+A job waits automatically when it has at most 5 files and 8,000 bytes, thinking is off, and nothing is queued before it. Rewriting a 16,000 byte file took 85 seconds in testing.

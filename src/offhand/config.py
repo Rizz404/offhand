@@ -9,7 +9,7 @@ DEFAULTS = {
     "remote_command": "~/.offhand/venv/bin/offhand",
     "results_dir": "",
     "wait_files": 5,
-    "wait_bytes": 16000,
+    "wait_bytes": 8000,
     # Set on the machine that runs the model.
     "keep_days": 7,
     "url": "http://127.0.0.1:1234",

@@ -1,8 +1,6 @@
 # Hermes Integration
 
-Use this after milestone M2. The commands do not exist yet, so check the prompt against the released interface first.
-
-Offhand must be installed and configured wherever Hermes runs.
+Offhand must be installed and configured wherever Hermes runs, as described in the [setup guide](../SETUP.md). Hermes needs SSH access to the worker.
 
 ## Prompt for Hermes
 
