@@ -3,6 +3,7 @@ from unittest import mock
 
 from offhand.config import ConfigError
 from offhand.runner import clean_edit, make_diff, run_job
+from offhand.split import estimate_tokens, split
 from offhand.store import collect, create_job, read_json, write_json
 from tests.support import Case, answer_with_file, reply
 
@@ -101,11 +102,69 @@ class RunnerTest(Case):
         self.assertEqual((state["state"], len(waits), len(self.server.requests)), ("done", 3, 1))
         self.assertIsNone(state["error"])
 
-    def test_too_large_file_is_not_sent(self):
-        self.server.context = 100
-        job_dir = self.job([self.file("a.txt", "x" * 1000)])
-        self.assertEqual(self.run_job(job_dir)["state"], "failed")
-        self.assertEqual(self.server.requests, [])
+    def test_split_pieces_join_back_exactly(self):
+        samples = (
+            "# A\n" + "word " * 200 + "\n\n# B\n" + "line\r\n" * 100,
+            "一二三。" * 300,
+            "x" * 5000,
+            "\ufeff\n\n\nstart\n\n\n",
+        )
+        for text in samples:
+            for limit in (25, 100, 1000):
+                pieces = split(text, limit)
+                self.assertEqual("".join(pieces), text)
+                self.assertLessEqual(max(estimate_tokens(piece) for piece in pieces), limit)
+
+    def test_large_edit_is_split_and_joined(self):
+        self.server.context = 1000
+        text = "".join(f"line number {i}\n\n" for i in range(300))
+        job_dir = self.job([self.file("a.txt", text)], edit=True)
+        self.assertEqual(self.run_job(job_dir)["state"], "done")
+        self.assertEqual((job_dir / "out" / "files" / "a.txt").read_text(), text.upper())
+        parts = self.report(job_dir)["files"][0]["parts"]
+        self.assertGreater(parts, 1)
+        self.assertEqual(len(self.server.requests), parts)
+
+    def test_cut_off_part_is_halved(self):
+        def only_short(payload):
+            if len(payload["messages"][-1]["content"]) > 900:
+                return reply("...", finish="length")
+            return answer_with_file(payload)
+
+        self.server.answer = only_short
+        text = "".join(f"line number {i}\n" for i in range(200))
+        job_dir = self.job([self.file("a.txt", text)], edit=True)
+        self.assertEqual(self.run_job(job_dir)["state"], "done")
+        self.assertEqual((job_dir / "out" / "files" / "a.txt").read_text(), text.upper())
+
+    def test_large_question_is_answered_in_parts_and_combined(self):
+        self.server.context = 1000
+        self.server.answer = lambda payload: reply(
+            "final" if "partial answers" in payload["messages"][-1]["content"] else "partial"
+        )
+        job_dir = self.job([self.file("a.txt", "some words here\n" * 300)], mode="ask")
+        self.assertEqual(self.run_job(job_dir)["state"], "done")
+        self.assertEqual((job_dir / "out" / "answer.md").read_text(), "final\n")
+        self.assertGreater(self.report(job_dir)["answer"]["parts"], 1)
+
+    def test_resume_inside_a_split_file(self):
+        self.server.context = 1000
+        text = "".join(f"line number {i}\n" for i in range(400))
+        job_dir = self.job([self.file("a.txt", text)], edit=True)
+        original, calls = self.client.complete, []
+
+        def stop_after_two(*args):
+            if len(calls) == 2:
+                raise KeyboardInterrupt
+            calls.append(1)
+            return original(*args)
+
+        with mock.patch.object(self.client, "complete", stop_after_two), self.assertRaises(KeyboardInterrupt):
+            self.run_job(job_dir)
+        self.server.requests.clear()
+        self.assertEqual(self.run_job(job_dir)["state"], "done")
+        self.assertEqual((job_dir / "out" / "files" / "a.txt").read_text(), text.upper())
+        self.assertEqual(len(self.server.requests), self.report(job_dir)["files"][0]["parts"] - 2)
 
     def test_edit_keeps_input_and_matches_diff(self):
         original = "\ufeffone\r\ntwo\r\n"

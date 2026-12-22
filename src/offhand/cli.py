@@ -5,8 +5,8 @@ import sys
 import time
 from pathlib import Path
 
+from offhand import archive, worker
 from offhand import config as settings
-from offhand import worker
 from offhand.model import Client, Unavailable
 from offhand.remote import Remote, RemoteError, serve
 from offhand.runner import run_job
@@ -122,6 +122,8 @@ def wait(backend, config, job_id):
                     run_job(jobs[0], config, client, note)
                     continue
         progress = job["error"] or f"{job['state']} {job['done'] + job['failed']}/{job['total'] or '?'}"
+        if job["current"] and not job["error"]:
+            progress += f" ({job['current']})"
         if progress != shown:
             shown = progress
             note(progress)
@@ -146,6 +148,10 @@ def show(args, config, backend, job_id):
     for entry in report["files"]:
         if entry["status"] != "done":
             note(f"{entry['status']}: {entry['name']} ({entry['reason']})")
+        elif entry.get("parts") and job["mode"] == "batch":
+            note(f"split into {entry['parts']} parts: {entry['name']}")
+    if answer.get("parts"):
+        note(f"the input was split into {answer['parts']} parts; check links between distant parts")
     if answer.get("status") == "failed":
         note(f"failed: {answer['reason']}")
     if job["error"]:
@@ -168,6 +174,8 @@ def submit(args, config, backend):
     if local:
         Client(config)  # refuse before queueing something that cannot run
     size = sum(len(s) if isinstance(s, bytes) else s.stat().st_size for _, s in files)
+    if any(archive.is_archive(name) for name, _ in files):
+        size = float("inf")  # the unpacked size is not known yet
     created = backend.submit(
         args.prompt, args.command, files, skipped, getattr(args, "edit", False), args.thinking
     )

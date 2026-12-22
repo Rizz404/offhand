@@ -35,6 +35,7 @@ def summary(path):
         "created": job.get("created"),
         "started": state.get("started"),
         "finished": state.get("finished"),
+        "current": state.get("current"),
         "error": state.get("error"),
         "cancel_requested": (path / "cancel").exists(),
     }

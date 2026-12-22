@@ -2,6 +2,7 @@
 
 import http.client
 import json
+import re
 import urllib.error
 import urllib.request
 from urllib.parse import urlsplit
@@ -14,11 +15,11 @@ class Unavailable(Exception):
 
 
 class ItemError(Exception):
-    """This request failed and counts as an attempt."""
+    """This request failed and counts as an attempt. split: a smaller request may work."""
 
-    def __init__(self, message, retry=True):
+    def __init__(self, message, retry=True, split=False):
         super().__init__(message)
-        self.retry = retry
+        self.retry, self.split = retry, split
 
 
 class Client:
@@ -48,7 +49,9 @@ class Client:
             if self.config["token"]:
                 detail = detail.replace(self.config["token"], "***")
             retry = error.code >= 500 or error.code == 429
-            raise ItemError(f"HTTP {error.code}: {detail}", retry) from None
+            # The exact wording of an overflow error is not verified on real hardware.
+            too_long = re.search(r"context|too (long|large)|n_ctx", detail, re.IGNORECASE)
+            raise ItemError(f"HTTP {error.code}: {detail}", retry, bool(too_long)) from None
         except TimeoutError:
             raise ItemError(f"no reply within {timeout} seconds") from None
         except (OSError, http.client.HTTPException) as error:
@@ -96,7 +99,7 @@ class Client:
         if not thinking and (details.get("reasoning_tokens") or message.get("reasoning_content")):
             raise ConfigError("the model still reasons with reasoning turned off; check LM Studio")
         if finish == "length":
-            raise ItemError("the reply was cut off at the output limit")
+            raise ItemError("the reply was cut off at the output limit", split=True)
         if finish != "stop":
             raise ItemError(f"the reply ended unexpectedly ({finish})")
         content = message.get("content") or ""

@@ -1,10 +1,13 @@
 """Run one job: send requests, save each result, and build the output folder."""
 
 import difflib
+import hashlib
+import json
 import shutil
 import time
 
 from offhand.model import ItemError, Unavailable
+from offhand.split import estimate_tokens, pack, split
 from offhand.store import FINAL_STATES, now, read_json, write_atomic, write_json
 
 SYSTEM = (
@@ -15,6 +18,25 @@ EDIT_SYSTEM = (
     " Reply with the complete new content of the file and nothing else: no explanation, "
     "no <file> tags, and no code fences. If nothing needs to change, reply with the file unchanged."
 )
+PART_SYSTEM = " When the file is marked as a part, work on that part only."
+COMBINE = (
+    "The input was too large for one request, so it was answered in consecutive parts. "
+    "Combine these partial answers into one answer to the task."
+)
+# Splitting below this many tokens does not help; retry instead.
+SMALLEST_SPLIT = 100
+
+
+class Cancelled(Exception):
+    pass
+
+
+class Failed(Exception):
+    """This item cannot be finished."""
+
+
+class TooLong(Failed):
+    """The request has to be made smaller."""
 
 
 def read_text(path):
@@ -30,24 +52,35 @@ def read_text(path):
     return text, None
 
 
-def build_messages(job, names, texts):
-    content = f"Task: {job['prompt']}"
-    for name in names:
-        body = texts[name].lstrip("\ufeff").replace("\r\n", "\n").removesuffix("\n")
-        content += f'\n\n<file name="{name}">\n{body}\n</file>'
+def task(job):
+    glossary = job.get("glossary")
+    return f"Task: {job['prompt']}" + (f"\n\n<glossary>\n{glossary}\n</glossary>" if glossary else "")
+
+
+def build_messages(job, pieces):
+    """pieces is a list of (name, part label or None, text)."""
+    content = task(job)
+    for name, part, text in pieces:
+        body = text.lstrip("\ufeff").replace("\r\n", "\n").removesuffix("\n")
+        label = f' part="{part}"' if part else ""
+        content += f'\n\n<file name="{name}"{label}>\n{body}\n</file>'
     system = SYSTEM + (EDIT_SYSTEM if job["edit"] else "")
+    if any(part for _, part, _ in pieces):
+        system += PART_SYSTEM
     return [{"role": "system", "content": system}, {"role": "user", "content": content}]
 
 
 def clean_edit(reply, original):
-    """Remove a wrapper the model added, and keep the file's BOM and line endings."""
+    """Remove a wrapper the model added, and keep the BOM, line endings, and outer blank space."""
     text = reply.replace("\r\n", "\n")
     body = original.lstrip("\ufeff").replace("\r\n", "\n")
     for opening, closing in (("```", "```"), ("<file ", "</file>")):
         stripped = text.strip()
         if stripped.startswith(opening) and stripped.endswith(closing) and not body.startswith(opening):
             text = "\n".join(stripped.split("\n")[1:-1])
-    text = text.lstrip("\ufeff").rstrip("\n") + "\n" * (len(body) - len(body.rstrip("\n")))
+    leading = body[: len(body) - len(body.lstrip("\n"))]
+    trailing = body[len(body.rstrip()) :]
+    text = leading + text.lstrip("\ufeff").lstrip("\n").rstrip() + trailing
     if "\r\n" in original:
         text = text.replace("\n", "\r\n")
     return "\ufeff" + text if original.startswith("\ufeff") else text
@@ -66,14 +99,194 @@ def make_diff(name, old, new):
     )
 
 
-def estimate_tokens(text):
-    # About one token per Japanese character, and fewer than one per three English characters.
-    return len(text.encode()) // 3
-
-
 def log(job_dir, message):
     with open(job_dir / "log.txt", "a", encoding="utf-8") as file:
         file.write(f"{now()} {message}\n")
+
+
+class Session:
+    """The requests of one job: waiting, retries, and saved replies."""
+
+    def __init__(self, job_dir, job, config, client, save, notify, sleep):
+        self.job_dir, self.job, self.config, self.client = job_dir, job, config, client
+        self.save, self.notify, self.sleep = save, notify, sleep
+        self.index, self.waiting = 0, None
+
+    def wait(self, reason):
+        if reason != self.waiting:
+            self.waiting = reason
+            self.save(error=f"waiting: {reason}")
+            log(self.job_dir, f"waiting: {reason}")
+            self.notify(f"waiting: {reason}")
+        self.sleep(self.config["poll_seconds"])
+
+    def context(self):
+        """Wait until the model is ready and return its context length."""
+        while True:
+            if (self.job_dir / "cancel").exists():
+                raise Cancelled
+            try:
+                context = self.client.ready()
+            except Unavailable as error:
+                self.wait(str(error))
+                continue
+            if self.waiting:
+                self.waiting = None
+                self.save(error=None)
+            return context
+
+    def send(self, messages, check):
+        size = sum(estimate_tokens(message["content"]) for message in messages)
+        splittable = size > SMALLEST_SPLIT
+        attempts = 0
+        while True:
+            context = self.context()
+            if size >= context:
+                raise TooLong(f"too large for one request (about {size} input tokens)")
+            try:
+                return check(
+                    self.client.complete(
+                        messages,
+                        self.job["thinking"],
+                        min(self.config["max_output_tokens"], context - size),
+                    )
+                )
+            except Unavailable as error:
+                self.wait(str(error))
+            except ItemError as error:
+                try:
+                    self.client.ready()
+                except Unavailable:
+                    continue
+                attempts += 1
+                log(self.job_dir, f"item {self.index} attempt {attempts} failed")
+                if error.split and splittable:
+                    raise TooLong(str(error)) from None
+                if not error.retry or attempts >= self.config["attempts"]:
+                    raise Failed(str(error)) from None
+
+    def ask(self, messages, check=lambda reply: reply):
+        """Like send, but a saved result is reused after a restart."""
+        digest = hashlib.sha1(json.dumps(messages).encode()).hexdigest()[:16]
+        path = self.job_dir / "parts" / f"{self.index:06}-{digest}.json"
+        if path.exists():
+            saved = read_json(path)
+            if "split" in saved:
+                raise TooLong(saved["split"])
+            return saved["text"]
+        try:
+            text = self.send(messages, check)
+        except TooLong as error:
+            write_json(path, {"ok": True, "split": str(error)})
+            raise
+        write_json(path, {"ok": True, "text": text})
+        return text
+
+    def progress(self, message):
+        self.save(current=message)
+
+
+def edit_file(session, name, text):
+    """Edit a file in as many parts as needed. Return the new text and the part count."""
+    context = session.context()
+    config = session.config
+    budget = min(config["part_tokens"], context // 2, config["max_output_tokens"] // 2)
+    chunks = split(text, max(budget, SMALLEST_SPLIT))
+    count = len(chunks)
+
+    def one(chunk, part):
+        if not chunk.strip("\ufeff \t\r\n"):
+            return chunk
+
+        def check(reply):
+            new = clean_edit(reply, chunk)
+            if not new.strip("\ufeff \t\r\n"):
+                raise ItemError("the reply would empty the file")
+            return new
+
+        try:
+            return session.ask(build_messages(session.job, [(name, part, chunk)]), check)
+        except TooLong as error:
+            halves = split(chunk, estimate_tokens(chunk) // 2)
+            if len(halves) < 2:
+                raise Failed(str(error)) from None
+            return "".join(one(half, part or "1 of 2") for half in halves)
+
+    new = []
+    for number, chunk in enumerate(chunks, 1):
+        if count > 1:
+            session.progress(f"{name}: part {number}/{count}")
+        new.append(one(chunk, f"{number} of {count}" if count > 1 else None))
+    return "".join(new), count
+
+
+def answer(session, files):
+    """Answer about (name, text) pairs, in parts if they do not fit. Return text and part count."""
+    job = session.job
+    # Half of the context leaves room for the reply and for a parallel request.
+    budget = session.context() // 2 - estimate_tokens(task(job))
+    if budget < SMALLEST_SPLIT:
+        raise Failed("the prompt is too large for the model")
+
+    def size(piece):
+        return estimate_tokens(piece[2])
+
+    def combine(answers):
+        if len(answers) == 1:
+            return answers[0]
+        groups = pack(answers, budget, estimate_tokens)
+        if len(groups) == len(answers):  # every answer is large; still make progress
+            groups = [answers[i : i + 2] for i in range(0, len(answers), 2)]
+        merged = []
+        for group in groups:
+            if len(group) == 1:
+                merged.append(group[0])
+                continue
+            content = f"{task(job)}\n\n{COMBINE}" + "".join(
+                f'\n\n<file name="answer {i}">\n{text}\n</file>' for i, text in enumerate(group, 1)
+            )
+            messages = [{"role": "system", "content": SYSTEM}, {"role": "user", "content": content}]
+            try:
+                merged.append(session.ask(messages))
+            except TooLong as error:
+                raise Failed(f"the partial answers could not be combined: {error}") from None
+        return combine(merged)
+
+    def solve(pieces):
+        try:
+            return session.ask(build_messages(job, pieces))
+        except TooLong as error:
+            if len(pieces) > 1:
+                half = len(pieces) // 2
+                return combine([solve(pieces[:half]), solve(pieces[half:])])
+            name, _, text = pieces[0] if pieces else (None, None, "")
+            halves = split(text, estimate_tokens(text) // 2)
+            if len(halves) < 2:
+                raise Failed(str(error)) from None
+            return combine([solve([(name, f"{i} of {len(halves)}", h)]) for i, h in enumerate(halves, 1)])
+
+    pieces = []
+    for name, text in files:
+        chunks = split(text, budget)
+        pieces += [
+            (name, f"{i} of {len(chunks)}" if len(chunks) > 1 else None, chunk)
+            for i, chunk in enumerate(chunks, 1)
+        ]
+    groups = pack(pieces, budget, size) or [[]]
+    partial = []
+    for number, group in enumerate(groups, 1):
+        if len(groups) > 1:
+            session.progress(f"part {number}/{len(groups)}")
+        partial.append(solve(group))
+    return combine(partial), len(groups)
+
+
+def process(session, job, names, texts):
+    if job["edit"]:
+        text, parts = edit_file(session, names[0], texts[names[0]])
+    else:
+        text, parts = answer(session, [(name, texts[name]) for name in names])
+    return {"ok": True, "text": text, "parts": parts}
 
 
 def run_job(job_dir, config, client, notify=lambda message: None, sleep=time.sleep):
@@ -115,55 +328,25 @@ def run_job(job_dir, config, client, notify=lambda message: None, sleep=time.sle
         return {"total": len(items), "done": done, "failed": len(results) - done, "skipped": len(skipped)}
 
     save(state="running", started=state.get("started") or now(), error=None, **counts())
+    session = Session(job_dir, job, config, client, save, notify, sleep)
     cancelled = False
     for index, names in enumerate(items):
         if index in results:
             continue
+        session.index = index
         label = names[0] if job["mode"] == "batch" else "answer"
-        attempts, waiting = 0, None
-        while not (cancelled := (job_dir / "cancel").exists()):
-            try:
-                context = client.ready()
-                if waiting:
-                    waiting = None
-                    save(error=None)
-                messages = build_messages(job, names, texts)
-                size = sum(estimate_tokens(message["content"]) for message in messages)
-                output = size if job["edit"] else 1024
-                if size + output > context or (job["edit"] and size > config["max_output_tokens"]):
-                    raise ItemError(f"too large for one request (about {size} input tokens)", retry=False)
-                reply = client.complete(
-                    messages, job["thinking"], min(config["max_output_tokens"], context - size)
-                )
-                if job["edit"] and not clean_edit(reply, texts[names[0]]).strip("\ufeff \r\n"):
-                    raise ItemError("the reply would empty the file")
-                result = {"files": names, "ok": True, "text": reply}
-            except Unavailable as error:
-                if str(error) != waiting:
-                    waiting = str(error)
-                    save(error=f"waiting: {waiting}")
-                    log(job_dir, f"waiting: {waiting}")
-                    notify(f"waiting: {waiting}")
-                sleep(config["poll_seconds"])
-                continue
-            except ItemError as error:
-                try:
-                    client.ready()
-                except Unavailable:
-                    continue
-                attempts += 1
-                log(job_dir, f"item {index} attempt {attempts} failed")
-                if error.retry and attempts < config["attempts"]:
-                    continue
-                result = {"files": names, "ok": False, "error": str(error)}
-            write_json(job_dir / "parts" / f"{index:06}.json", result)
-            results[index] = result
-            save(**counts())
-            log(job_dir, f"item {index} {'done' if result['ok'] else 'failed'}")
-            notify(f"[{len(results)}/{len(items)}] {'done' if result['ok'] else 'FAILED'}: {label}")
+        try:
+            result = {"files": names} | process(session, job, names, texts)
+        except Cancelled:
+            cancelled = True
             break
-        if cancelled:
-            break
+        except Failed as error:
+            result = {"files": names, "ok": False, "error": str(error)}
+        write_json(job_dir / "parts" / f"{index:06}.json", result)
+        results[index] = result
+        save(current=None, **counts())
+        log(job_dir, f"item {index} {'done' if result['ok'] else 'failed'}")
+        notify(f"[{len(results)}/{len(items)}] {'done' if result['ok'] else 'FAILED'}: {label}")
 
     report = build_output(job_dir, job, items, results, texts, skipped)
     summary = counts()
@@ -176,7 +359,7 @@ def run_job(job_dir, config, client, notify=lambda message: None, sleep=time.sle
     error = None if items else "nothing to process"
     report.update(state=final, finished=now())
     write_json(job_dir / "out" / "report.json", report)
-    save(state=final, finished=report["finished"], error=error, **summary)
+    save(state=final, finished=report["finished"], error=error, current=None, **summary)
     log(job_dir, final)
     return state
 
@@ -199,8 +382,7 @@ def build_output(job_dir, job, items, results, texts, skipped):
                 entry["output"] = "answer.md"
                 write_atomic(out / "answer.md", result["text"].rstrip("\n") + "\n")
             elif job["edit"]:
-                name = names[0]
-                new = clean_edit(result["text"], texts[name])
+                name, new = names[0], result["text"]
                 write_atomic(job_dir / "work" / name, new)
                 write_atomic(out / "files" / name, new)
                 diff = make_diff(name, texts[name], new)
@@ -209,6 +391,8 @@ def build_output(job_dir, job, items, results, texts, skipped):
             else:
                 entry["output"] = f"answers/{names[0]}.md"
                 write_atomic(out / entry["output"], result["text"].rstrip("\n") + "\n")
+            if result.get("parts", 1) > 1:
+                entry["parts"] = result["parts"]
         if job["mode"] == "ask":
             requests.append(entry)
         files.extend({"name": name} | entry for name in names)
