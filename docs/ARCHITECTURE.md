@@ -16,7 +16,7 @@ incoming/<id> --rename--> jobs/<id> <---- worker (launchd)
                                    LM Studio on localhost
 ```
 
-One Python package provides both the client and the worker. It targets Python 3.11+ and uses only the standard library.
+One Python package provides both the client and the worker. It targets Python 3.11.4+ and uses only the standard library.
 
 ## Job model
 
@@ -35,6 +35,8 @@ An archive uses per-file processing by default.
 
 ```text
 ~/.offhand/
+  config.toml          model ID and API token, readable only by the owner
+  runner.lock          held by whichever process is running jobs
   incoming/<id>/       upload in progress, ignored by the worker
   jobs/<id>/
     job.json           prompt and options, never changed after submit
@@ -56,7 +58,7 @@ States: `queued`, `running`, `done`, `partial`, `failed`, `cancelled`. `partial`
 1. The client packs the resources and streams them through SSH into `incoming/<id>`.
 2. After a complete upload, the folder is renamed into `jobs/`.
 3. The worker takes the oldest queued job and lists its items.
-4. Binary, unsupported, and unreadable items are marked `skipped` with a reason.
+4. Binary, empty, non-UTF-8, and unreadable items are marked `skipped` with a reason. So are links, and version control and dependency folders such as `.git` and `node_modules`.
 5. Each result is written to `parts/` through a temporary file and rename.
 6. The worker builds `out/` and the report, then sets the final state.
 7. The client pulls `out/` into `offhand-results/<id>/`, or a folder set in its config.
@@ -107,7 +109,8 @@ The launchd job names its Python interpreter by absolute path, so it cannot fall
 | `offhand pull <id>` | Fetch results |
 | `offhand cancel <id>` | Stop after the current request |
 | `offhand retry <id>` | Run only failed items again |
-| `offhand worker` | Run the worker on the Mac |
+| `offhand worker` | Run queued and unfinished jobs on the Mac |
+| `offhand init --model <id>` | Write the config of the machine that runs the model |
 
 All commands except `worker` accept `--json`. Every job goes through the queue. Waiting only means the client stays connected and pulls the result when it is ready.
 

@@ -2,7 +2,7 @@
 
 Hand a task to the AI on your own machine, walk away, and pick up the result.
 
-> **Status: design stage.** Nothing is implemented yet. The commands below show the intended interface.
+> **Status: early.** `ask` and `batch` work on the machine that runs the model. Delegation from another machine (`status`, `pull`) is not implemented yet.
 
 ## The problem
 

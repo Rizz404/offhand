@@ -2,6 +2,10 @@
 
 Tests use Python's `unittest` and a fake model server, so most of them need neither a Mac nor a model.
 
+```sh
+python -m unittest
+```
+
 ## Automated tests
 
 | Area | Must prove |

@@ -6,16 +6,9 @@ This is the single active plan. It covers build order and open items. Requiremen
 
 Results are in [M0 findings](FINDINGS.md). The chosen endpoint is `/v1/chat/completions` with reasoning off, and structured output is usable. The reboot check is still open.
 
-## M1: Core runner on the Mac
+## M1: Core runner on the Mac (done)
 
-1. Package skeleton and config loading.
-2. Job folder, state file, and atomic writes.
-3. LM Studio client with timeouts, clear errors, and a check that the configured model is loaded.
-4. `ask` and `batch` for text, files, and folders.
-5. `--edit` with diff generation.
-6. Retry, resume, and the final report.
-
-**Done when:** a batch survives being killed mid-run, and its report accounts for every file.
+`ask`, `batch`, `--edit`, retry, resume, and the report. Checked on the real Mac: a batch killed after 3 of 8 items resumed without repeating them, and its report listed all 10 files.
 
 ## M2: Delegation from the laptop
 
