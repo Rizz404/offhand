@@ -2,7 +2,7 @@
 
 Hand a task to the AI on your own machine, walk away, and pick up the result.
 
-> **Status: early.** Submitting, running, and pulling jobs works, including archives and large files. Format presets are not implemented yet. See the [setup guide](docs/SETUP.md).
+> **Status: early.** Submitting, running, and pulling jobs works, including archives, large files, and format presets. It has been tested on one setup only. See the [setup guide](docs/SETUP.md).
 
 ## The problem
 
@@ -37,6 +37,9 @@ offhand ask "Summarize the key decisions" notes.md
 
 # Run the same prompt on every file, and return edited copies with a diff
 offhand batch "Add missing docstrings" src/ --edit
+
+# Presets keep timestamps, keys, and control codes intact
+offhand batch "Translate to English" episode.srt --preset srt
 
 # Archives work too
 offhand batch "Classify this document" documents.zip

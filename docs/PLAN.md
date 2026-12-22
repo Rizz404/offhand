@@ -18,15 +18,9 @@ Upload over SSH, a launchd worker, `status`, `pull`, `cancel`, `retry`, automati
 
 Safe extraction of `.zip` and `.tar.gz`, splitting on headings, blank lines, lines, and sentences, joining edited parts, and combining partial answers. Hostile archives in the test suite are rejected. Checked with the real model: a 31 KB edit in 3 parts matched the expected file exactly, and a 247 KB question in 2 parts found the one relevant line.
 
-## M4: Presets
+## M4: Presets (done)
 
-Add presets one at a time, driven by real use:
-
-1. `lines`, `srt`, and `lrc`
-2. `json-kv`, for flat key/value files with control codes preserved
-3. A glossary and neighboring lines as optional context
-
-A JSON schema does not stop the model from dropping control codes, so presets must check them.
+`lines`, `srt`, `lrc`, and `json-kv`, with a glossary and preceding lines as context. Checked with the real model on invented data: SRT and LRC kept their timestamps, and 153 key/value texts were translated with every control code intact.
 
 Raw RPG Maker map files are nested event data, so they need their own extractor and injector. `json-kv` only covers text that is already extracted.
 

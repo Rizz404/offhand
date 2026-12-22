@@ -82,6 +82,22 @@ Token counts are estimated from the byte length. If a reply is cut off, or the s
 
 Splitting can lose relationships between distant parts, so the report always mentions it.
 
+## Presets
+
+A preset takes a known format apart. Only the text goes to the model, and timestamps, keys, and structure are kept byte for byte.
+
+| Preset | Translatable text |
+|---|---|
+| `lines` | Each non-empty line |
+| `srt` | The text of each cue |
+| `lrc` | The text after the timestamps |
+| `json-kv` | String values of one flat JSON object |
+
+- Texts are sent in groups of up to 50, with the previous lines as context, and returned as JSON that follows a schema.
+- Backslash codes such as `\C[2]` or `\.` are replaced with markers, then restored. In testing, the model could not write them reliably inside JSON.
+- Each text is checked: not empty, the same codes, and no broken structure. Only failed texts are requested again.
+- A text that still fails keeps its original. The file is reported as failed with the text numbers, the job ends as `partial`, and `retry` asks again for the affected groups.
+
 ## Archives
 
 Only archives named in the command are unpacked, on the Mac. The whole job is refused if an archive has an unsafe path, a link or special file, more than 2,000 files, more than 200 MB of content, or a compression ratio above 100. Nested and encrypted entries are skipped.

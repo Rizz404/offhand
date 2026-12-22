@@ -29,3 +29,5 @@ All decisions date from 22 December 2026. "Owner" means chosen by the project ow
 | 23 | Edit large files in parts of about 4,000 tokens | A reply about as long as its input stays well inside the limits, and a retry is cheap | Proposed |
 | 24 | Skip version control and dependency folders in submitted folders | They are rarely the task, and they are large | Proposed |
 | 25 | Wait automatically up to 5 files and 8,000 bytes | Keeps the wait under about a minute on the tested setup | Proposed |
+| 26 | Send presets only the text, with backslash codes replaced by markers | The model damaged codes it had to write inside JSON | Proposed |
+| 27 | Keep the original for a text that fails its checks | A file stays usable, and the report names what to redo | Proposed |
