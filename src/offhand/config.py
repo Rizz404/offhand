@@ -17,6 +17,8 @@ DEFAULTS = {
     "token": "",
     "temperature": 0.2,
     "max_output_tokens": 32768,
+    "part_tokens": 4000,
+    "batch_units": 50,
     "timeout": 1200,
     "attempts": 3,
     "poll_seconds": 15,

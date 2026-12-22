@@ -14,13 +14,9 @@ Results are in [M0 findings](FINDINGS.md). The chosen endpoint is `/v1/chat/comp
 
 Upload over SSH, a launchd worker, `status`, `pull`, `cancel`, `retry`, automatic wait or detach, `--json`, and cleanup. Checked from a Windows laptop: a detached job finished with no client connected and was pulled later, and a worker killed mid-job was restarted by launchd and finished without repeating items. See the [setup guide](SETUP.md).
 
-## M3: Large input and archives
+## M3: Large input and archives (done)
 
-1. Safe archive extraction with limits.
-2. Automatic splitting on natural boundaries.
-3. Joining parts for edits, and combining partial answers for `ask`.
-
-**Done when:** hostile archives in the test suite are rejected, and a file larger than the context completes with the split noted in its report.
+Safe extraction of `.zip` and `.tar.gz`, splitting on headings, blank lines, lines, and sentences, joining edited parts, and combining partial answers. Hostile archives in the test suite are rejected. Checked with the real model: a 31 KB edit in 3 parts matched the expected file exactly, and a 247 KB question in 2 parts found the one relevant line.
 
 ## M4: Presets
 

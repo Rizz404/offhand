@@ -10,6 +10,7 @@ import shutil
 from datetime import datetime, timezone
 from pathlib import Path
 
+from offhand import archive
 from offhand.config import home
 
 SKIP_DIRS = {".git", ".hg", ".svn", "node_modules", "__pycache__", "offhand-results"}
@@ -92,13 +93,22 @@ def collect(paths, stdin=None):
     return files, skipped
 
 
-def create_job(prompt, mode, files, skipped, edit=False, thinking=False):
+OPTIONS = {"edit": False, "thinking": False, "preset": "", "glossary": "", "context": 0}
+
+
+def create_job(prompt, mode, files, skipped, **options):
     """Build the job under incoming/ and rename it into jobs/ once it is complete."""
+    if set(options) - set(OPTIONS):
+        raise UsageError("unknown option; update Offhand on both machines")
     job_id = f"{datetime.now(timezone.utc):%Y%m%d-%H%M%S%f}-{secrets.token_hex(2)}"
     staging = home() / "incoming" / job_id
     (staging / "input").mkdir(parents=True)
-    skipped = list(skipped)
+    skipped, archives = list(skipped), []
     for name, source in files:
+        # Only files named on the command line are unpacked, not ones found in folders.
+        if "/" not in name and not isinstance(source, bytes) and archive.is_archive(name):
+            archives.append((name, source))
+            continue
         target = staging / "input" / name
         target.parent.mkdir(parents=True, exist_ok=True)
         try:
@@ -109,6 +119,17 @@ def create_job(prompt, mode, files, skipped, edit=False, thinking=False):
         except OSError:
             target.unlink(missing_ok=True)
             skipped.append({"name": name, "reason": "cannot read the file"})
+    for name, source in archives:
+        top = folder = archive.stem(name)
+        number = 1
+        while (staging / "input" / folder).exists():
+            number += 1
+            folder = f"{top}-{number}"
+        try:
+            skipped += archive.extract(source, name, staging / "input" / folder, SKIP_DIRS)
+        except archive.Rejected as error:
+            shutil.rmtree(staging, ignore_errors=True)
+            raise UsageError(f"rejected {name}: it {error}") from None
     write_json(
         staging / "job.json",
         {
@@ -116,8 +137,7 @@ def create_job(prompt, mode, files, skipped, edit=False, thinking=False):
             "created": now(),
             "prompt": prompt,
             "mode": mode,
-            "edit": edit,
-            "thinking": thinking,
+            **(OPTIONS | options),
             "skipped": skipped,
         },
     )

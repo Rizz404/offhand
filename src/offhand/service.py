@@ -35,6 +35,7 @@ def summary(path):
         "created": job.get("created"),
         "started": state.get("started"),
         "finished": state.get("finished"),
+        "current": state.get("current"),
         "error": state.get("error"),
         "cancel_requested": (path / "cancel").exists(),
     }
@@ -46,8 +47,8 @@ def worker_active():
 
 
 class Local:
-    def submit(self, prompt, mode, files, skipped, edit=False, thinking=False):
-        path = create_job(prompt, mode, files, skipped, edit, thinking)
+    def submit(self, prompt, mode, files, skipped, **options):
+        path = create_job(prompt, mode, files, skipped, **options)
         ahead = sum(other.name < path.name for other in pending_jobs())
         return {"id": path.name, "ahead": ahead, "worker_active": worker_active()}
 

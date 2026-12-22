@@ -38,6 +38,7 @@ offhand status
 ```sh
 offhand ask "Summarize the key decisions" notes.md
 offhand batch "Add missing docstrings" src --edit
+offhand batch "Classify this document" documents.zip
 offhand status
 offhand pull <job-id>
 ```
@@ -60,6 +61,7 @@ Edit `~/.offhand/config.toml`. Set `OFFHAND_HOME` to use a different folder.
 | `keep_days` | 7 | Worker: how long finished jobs are kept |
 | `temperature` | 0.2 | Worker |
 | `max_output_tokens` | 32768 | Worker: output limit of one request |
+| `part_tokens` | 4000 | Worker: size of the parts a large file is edited in |
 | `timeout` | 1200 | Worker: seconds to wait for one reply |
 | `attempts` | 3 | Worker: tries per item |
 | `poll_seconds` | 15 | Worker: pause while the model is unavailable |

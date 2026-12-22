@@ -9,8 +9,8 @@ Milestones are ordered by dependency and have no dates. Tasks and completion che
 | M2: Delegation | Submit, disconnect, and pull from the laptop | Done |
 | **v0.1 release** | M0–M2 complete, plus a [setup guide](SETUP.md) | Ready after merge |
 | Hermes connection | Submit, status, notifications, and results in Telegram | Ready to set up |
-| M3: Large input | Archives and automatic splitting | Next |
-| M4: Presets | Reliable subtitles, lyrics, and key/value files | Planned |
+| M3: Large input | Archives and automatic splitting | Done |
+| M4: Presets | Reliable subtitles, lyrics, and key/value files | Next |
 
 ## Later, if needed
 
