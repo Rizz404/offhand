@@ -1,139 +1,266 @@
 import argparse
+import json
 import os
 import sys
 import time
+from pathlib import Path
 
 from offhand import config as settings
+from offhand import worker
 from offhand.model import Client, Unavailable
+from offhand.remote import Remote, RemoteError, serve
 from offhand.runner import run_job
-from offhand.store import (
-    FINAL_STATES,
-    UsageError,
-    collect,
-    create_job,
-    pending_jobs,
-    read_json,
-    runner_lock,
-)
+from offhand.service import Local
+from offhand.store import FINAL_STATES, UsageError, collect, pending_jobs, read_json, runner_lock
 
 
 def note(message):
     print(message, file=sys.stderr, flush=True)
 
 
+def emit(value):
+    print(json.dumps(value, ensure_ascii=False), flush=True)
+
+
 def parser():
     top = argparse.ArgumentParser(
         prog="offhand", description="Delegate text tasks to your own local model."
     )
-    commands = top.add_subparsers(dest="command", required=True)
-    ask = commands.add_parser("ask", help="one answer from all resources")
-    batch = commands.add_parser("batch", help="the same prompt on every file")
+    commands = top.add_subparsers(dest="command", required=True, metavar="command")
+    output = argparse.ArgumentParser(add_help=False)
+    output.add_argument("--json", action="store_true", help="machine-readable output")
+
+    ask = commands.add_parser("ask", parents=[output], help="one answer from all resources")
+    batch = commands.add_parser("batch", parents=[output], help="the same prompt on every file")
     for command, count in ((ask, "*"), (batch, "+")):
         command.add_argument("prompt")
         command.add_argument("paths", nargs=count, help="files or folders; - reads standard input")
         command.add_argument("--thinking", action="store_true", help="allow model reasoning")
+        waiting = command.add_mutually_exclusive_group()
+        waiting.add_argument("--wait", action="store_true", help="stay until the result is ready")
+        waiting.add_argument("--detach", action="store_true", help="return as soon as it is queued")
     batch.add_argument("--edit", action="store_true", help="return edited copies and a diff")
-    worker = commands.add_parser("worker", help="run queued and unfinished jobs")
-    worker.add_argument("--once", action="store_true", help="exit when the queue is empty")
-    init = commands.add_parser("init", help="write the config of the machine that runs the model")
-    init.add_argument("--model", required=True, help="model ID shown by LM Studio")
+
+    status = commands.add_parser("status", parents=[output], help="queue or job progress")
+    status.add_argument("id", nargs="?")
+    for name, text in (
+        ("pull", "fetch the results"),
+        ("cancel", "stop after the current request"),
+        ("retry", "run failed items again"),
+    ):
+        commands.add_parser(name, parents=[output], help=text).add_argument("id")
+
+    run_worker = commands.add_parser("worker", help="run queued jobs on the model's machine")
+    mode = run_worker.add_mutually_exclusive_group()
+    mode.add_argument("--once", action="store_true", help="exit when the queue is empty")
+    mode.add_argument("--install", action="store_true", help="run it with launchd (macOS)")
+
+    init = commands.add_parser("init", parents=[output], help="write the config of this machine")
+    target = init.add_mutually_exclusive_group(required=True)
+    target.add_argument("--model", help="on the model's machine: model ID shown by LM Studio")
+    target.add_argument("--host", help="on other devices: ssh name of the model's machine")
     init.add_argument("--url", default=settings.DEFAULTS["url"])
     init.add_argument("--force", action="store_true", help="replace an existing config")
+
+    commands.add_parser("serve")  # the other end of --host; not for interactive use
     return top
-
-
-def submit(args, config, client):
-    files, skipped = collect(args.paths, sys.stdin.buffer)
-    if args.command == "batch" and not files:
-        raise UsageError("no files to process")
-    job_dir = create_job(
-        args.prompt, args.command, files, skipped, getattr(args, "edit", False), args.thinking
-    )
-    note(f"job {job_dir.name}")
-    while read_json(job_dir / "state.json")["state"] not in FINAL_STATES:
-        with runner_lock() as acquired:
-            if acquired:
-                run_job(job_dir, config, client, note)
-                continue
-        time.sleep(1)
-    return show(job_dir)
-
-
-def show(job_dir):
-    state = read_json(job_dir / "state.json")
-    report = read_json(job_dir / "out" / "report.json")
-    for entry in report["files"]:
-        if entry["status"] != "done":
-            note(f"{entry['status']}: {entry['name']} ({entry['reason']})")
-    answer = report.get("answer", {})
-    if answer.get("status") == "failed":
-        note(f"failed: {answer['reason']}")
-    note(
-        f"{state['state']}: {state['done']} done, {state['failed']} failed, "
-        f"{state['skipped']} skipped"
-    )
-    if answer.get("output"):
-        print((job_dir / "out" / answer["output"]).read_text("utf-8"), end="")
-        note(f"saved in {job_dir / 'out'}")
-    else:
-        print(job_dir / "out")
-    return 0 if state["state"] == "done" else 1
-
-
-def work(args, config, client):
-    while True:
-        jobs = pending_jobs()
-        if jobs:
-            with runner_lock() as acquired:
-                if acquired:
-                    try:
-                        run_job(jobs[0], config, client, note)
-                        continue
-                    except settings.ConfigError as error:
-                        if args.once:
-                            raise
-                        note(f"error: {error}")
-        elif args.once:
-            return 0
-        time.sleep(config["poll_seconds"])
 
 
 def init(args):
     if (settings.home() / "config.toml").exists() and not args.force:
         raise UsageError("a config already exists; use --force to replace it")
-    values = {"url": args.url, "model": args.model}
-    token = os.environ.get("LM_API_TOKEN", "")
-    if token:
-        values["token"] = token
-    client = Client(settings.DEFAULTS | {"token": ""} | values)
-    path = settings.save(values)
-    note(f"wrote {path} ({'with' if token else 'without'} an API token)")
+    if args.host:
+        values = {"host": args.host}
+        path = settings.save(values)
+        note(f"wrote {path}")
+        try:
+            running = Remote(settings.DEFAULTS | values).status()["worker_active"]
+            note("connected; the worker is running" if running else "warning: the worker is not running")
+        except (RemoteError, UsageError) as error:
+            note(f"warning: {error}")
+    else:
+        values = {"url": args.url, "model": args.model}
+        token = os.environ.get("LM_API_TOKEN", "")
+        if token:
+            values["token"] = token
+        client = Client(settings.DEFAULTS | values)
+        path = settings.save(values)
+        note(f"wrote {path} ({'with' if token else 'without'} an API token)")
+        try:
+            note(f"model is loaded, context length {client.ready()}")
+        except Unavailable as error:
+            note(f"warning: {error}")
+    if args.json:
+        emit({"config": str(path)})
+    return 0
+
+
+def results_dir(config, job_id):
+    return Path(config["results_dir"] or "offhand-results").expanduser().resolve() / job_id
+
+
+def wait(backend, config, job_id):
+    """Block until the job finishes. On the model's machine, run it if nothing else is."""
+    local = isinstance(backend, Local)
+    client = Client(config) if local else None
+    delay, shown, failures = 1.0, None, 0
+    while True:
+        try:
+            job = backend.status(job_id)["jobs"][0]
+            failures = 0
+        except RemoteError as error:
+            failures += 1
+            if failures >= 10:
+                raise RemoteError(f"{error}; job {job_id} continues without you") from None
+            time.sleep(delay)
+            continue
+        if job["state"] in FINAL_STATES:
+            return job
+        if local:
+            with runner_lock() as acquired:
+                if acquired and (jobs := pending_jobs()):
+                    run_job(jobs[0], config, client, note)
+                    continue
+        else:
+            progress = job["error"] or f"{job['state']} {job['done'] + job['failed']}/{job['total'] or '?'}"
+            if progress != shown:
+                shown = progress
+                note(progress)
+        time.sleep(delay)
+        delay = min(delay * 1.5, 10)
+
+
+def show(args, config, backend, job_id):
+    """Fetch a finished job and print it. Return the exit code."""
+    destination = results_dir(config, job_id)
+    job = backend.pull(job_id, destination)
+    report_path = destination / "report.json"
+    report = read_json(report_path) if report_path.exists() else {"files": []}
+    answer = report.get("answer", {})
+    text = None
+    if answer.get("output"):
+        text = (destination / answer["output"]).read_text("utf-8")
+    code = 0 if job["state"] == "done" else 1
+    if args.json:
+        emit(job | {"results": str(destination), "answer": text, "report": report})
+        return code
+    for entry in report["files"]:
+        if entry["status"] != "done":
+            note(f"{entry['status']}: {entry['name']} ({entry['reason']})")
+    if answer.get("status") == "failed":
+        note(f"failed: {answer['reason']}")
+    if job["error"]:
+        note(f"error: {job['error']}")
+    note(f"{job['state']}: {job['done']} done, {job['failed']} failed, {job['skipped']} skipped")
+    if text is None:
+        print(destination)
+    else:
+        print(text, end="")
+        note(f"saved in {destination}")
+    return code
+
+
+def submit(args, config, backend):
+    files, skipped = collect(args.paths, sys.stdin.buffer)
+    if args.command == "batch" and not files:
+        raise UsageError("no files to process")
+    local = isinstance(backend, Local)
+    if local:
+        Client(config)  # refuse before queueing something that cannot run
+    size = sum(len(s) if isinstance(s, bytes) else s.stat().st_size for _, s in files)
+    created = backend.submit(
+        args.prompt, args.command, files, skipped, getattr(args, "edit", False), args.thinking
+    )
+    job_id = created["id"]
+    note(f"job {job_id}")
+    if args.wait or args.detach:
+        stay = args.wait
+    elif not created["worker_active"]:
+        stay = local  # this process runs it; from another device nothing would
+    else:
+        small = len(files) <= config["wait_files"] and size <= config["wait_bytes"]
+        stay = small and not args.thinking and not created["ahead"]
+    if not stay:
+        if not created["worker_active"]:
+            note("warning: no worker is running, so the job stays queued")
+        if args.json:
+            emit(backend.status(job_id)["jobs"][0])
+        else:
+            print(job_id)
+            note(f"queued; check with: offhand status {job_id}")
+        return 0
     try:
-        note(f"model is loaded, context length {client.ready()}")
-    except Unavailable as error:
-        note(f"warning: {error}")
+        wait(backend, config, job_id)
+    except KeyboardInterrupt:
+        note(f"stopped waiting; finished work is saved. Check with: offhand status {job_id}")
+        if local:
+            note("to continue without a worker: offhand worker --once")
+        return 130
+    return show(args, config, backend, job_id)
+
+
+def describe(job):
+    line = f"{job['id']}  {job['state']:<9}  {job['done']}/{job['total'] or '?'} done"
+    if job["failed"]:
+        line += f", {job['failed']} failed"
+    if job["cancel_requested"] and job["state"] not in FINAL_STATES:
+        line += ", cancelling"
+    return f"{line}  {job['error']}" if job["error"] else line
+
+
+def dispatch(args):
+    if args.command == "init":
+        return init(args)
+    config = settings.load()
+    if args.command == "worker":
+        if config["host"]:
+            raise UsageError("run the worker on the machine that runs the model")
+        if args.install:
+            return worker.install(note)
+        return worker.work(args.once, note)
+    backend = Remote(config) if config["host"] else Local()
+    if args.command in ("ask", "batch"):
+        return submit(args, config, backend)
+    if args.command == "status":
+        reply = backend.status(args.id)
+        if args.json:
+            emit(reply["jobs"][0] | {"worker_active": reply["worker_active"]} if args.id else reply)
+        else:
+            for job in reply["jobs"]:
+                print(describe(job))
+            if not reply["jobs"]:
+                note("no jobs")
+            if not reply["worker_active"]:
+                note("warning: no worker is running")
+        return 0
+    if args.command == "pull":
+        return show(args, config, backend, args.id)
+    job = getattr(backend, args.command)(args.id)
+    if args.json:
+        emit(job)
+    else:
+        print(describe(job))
     return 0
 
 
 def run(argv=None):
     # Job folders, results, and the config are readable only by their owner.
     os.umask(0o077)
+    args = parser().parse_args(argv)
+    if args.command == "serve":
+        serve(sys.stdin.buffer, sys.stdout.buffer)
+        return 0
     for stream in (sys.stdout, sys.stderr):
         stream.reconfigure(encoding="utf-8", errors="replace")
-    args = parser().parse_args(argv)
     try:
-        if args.command == "init":
-            return init(args)
-        config = settings.load()
-        client = Client(config)
-        if args.command == "worker":
-            return work(args, config, client)
-        return submit(args, config, client)
-    except (settings.ConfigError, UsageError) as error:
+        return dispatch(args)
+    except (settings.ConfigError, UsageError, RemoteError) as error:
+        if getattr(args, "json", False):
+            emit({"error": str(error)})
         note(f"error: {error}")
         return 2
     except KeyboardInterrupt:
-        note("stopped; finished work is saved, resume with: offhand worker --once")
+        note("stopped")
         return 130
 
 

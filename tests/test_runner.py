@@ -160,6 +160,14 @@ class RunnerTest(Case):
         self.assertEqual(read_json(path), {"state": "old"})
         self.assertEqual([p.name for p in self.root.iterdir() if p.name.startswith(".tmp")], [])
 
+    def test_wildcards_are_expanded(self):
+        self.file("a.txt", "a")
+        self.file("[b].txt", "b")
+        files, _ = collect([str(self.root / "source" / "*.txt")])
+        self.assertEqual(sorted(name for name, _ in files), ["[b].txt", "a.txt"])
+        files, _ = collect([str(self.root / "source" / "[b].txt")])
+        self.assertEqual([name for name, _ in files], ["[b].txt"])
+
     def test_names_with_spaces_unicode_and_duplicates(self):
         first = self.file("one/ノート file.txt", "a")
         second = self.file("two/ノート file.txt", "b")

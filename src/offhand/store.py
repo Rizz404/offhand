@@ -1,6 +1,7 @@
 """Job folders, atomic writes, and the single-runner lock."""
 
 import contextlib
+import glob
 import json
 import os
 import re
@@ -11,7 +12,7 @@ from pathlib import Path
 
 from offhand.config import home
 
-SKIP_DIRS = {".git", ".hg", ".svn", "node_modules", "__pycache__"}
+SKIP_DIRS = {".git", ".hg", ".svn", "node_modules", "__pycache__", "offhand-results"}
 FINAL_STATES = {"done", "partial", "failed", "cancelled"}
 JOB_ID = re.compile(r"\d{8}-\d{12}-[0-9a-f]{4}")
 
@@ -58,7 +59,13 @@ def collect(paths, stdin=None):
         taken.add(candidate.lower())
         return candidate
 
+    expanded = []
     for raw in paths:
+        # PowerShell and cmd pass wildcards through unexpanded.
+        matches = [] if os.path.exists(raw) else sorted(glob.glob(raw, recursive=True))
+        expanded += matches or [raw]
+
+    for raw in expanded:
         path = Path(raw)
         if raw == "-":
             files.append((unique("stdin.txt"), stdin.read()))
