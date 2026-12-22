@@ -1,6 +1,6 @@
 # Architecture
 
-Status: proposed. Model and Mac behavior is based on the [M0 findings](FINDINGS.md).
+Status: implemented. Model and Mac behavior is based on the [M0 findings](FINDINGS.md).
 
 ## Overview
 

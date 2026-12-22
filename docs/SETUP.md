@@ -47,6 +47,8 @@ offhand pull <job-id>
 
 Small jobs wait for the result. Larger ones return a job ID; use `--wait` or `--detach` to choose. Results are saved in `offhand-results/<job-id>/`.
 
+Text files must be UTF-8. Other encodings, such as Shift-JIS, are skipped and listed in the report.
+
 ### Presets
 
 For subtitles, lyrics, and key/value files, a preset sends only the text and checks every result:
